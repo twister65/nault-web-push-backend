@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from settings import (
     HOST, PORT, DB_PATH, PROFILE,
     PROXY_AUTH_REQUIRED,
-    SUBSCRIPTIONS_ENABLED, DELIVERY_ENABLED, RPC_URL
+    SUBSCRIPTIONS_ENABLED, DELIVERY_ENABLED, RPC_URL, MAINTENANCE
 )
 
 logging.basicConfig(
@@ -133,6 +133,7 @@ async def health(request):
             "rsnano_rpc": rpc_ok,
             "vapid": True,
             "subscriptions_enabled": SUBSCRIPTIONS_ENABLED,
+            "maintenance": MAINTENANCE,
             **monitor_health,
             **request.app["delivery"].health()
         },
@@ -154,6 +155,8 @@ def main():
         raise RuntimeError('Invalid independent release credential')
     @web.middleware
     async def proxy_gate(request, handler):
+        if MAINTENANCE and (request.method, request.path) not in (("GET", "/healthz"), ("GET", "/api/push/config")):
+            return web.json_response({"error": "maintenance"}, status=503, headers={"Cache-Control": "no-store"})
         if request.path == '/internal/releases':
             peer = request.transport.get_extra_info('peername') if request.transport else None
             supplied = request.headers.getall('X-Nault-Release-Token', [])
