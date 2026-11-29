@@ -8,6 +8,9 @@ profile=$1 origin=$2 contact=$3
 case "$profile" in production) service=nault-push; port=7085;; test) service=nault-push-test; port=7086;; *) exit 1;; esac
 [[ $origin =~ ^https://[a-z0-9.-]+(:443)?$ && $contact =~ ^mailto:[a-zA-Z0-9._+%-]+@[a-zA-Z0-9.-]+$ ]] || { echo 'Invalid origin/contact' >&2; exit 1; }
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+install -d -m 0700 /run/lock/nault-web-push-backend
+exec 9>"/run/lock/nault-web-push-backend/$service.lock"
+flock -n 9 || { echo "Another maintenance operation is running" >&2; exit 1; }
 app=/opt/nault-web-push-backend/$service
 cfg=/etc/$service
 state=/var/lib/$service

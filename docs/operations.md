@@ -10,19 +10,31 @@ When health is OK, first enable `NAULT_PUSH_SUBSCRIPTIONS_ENABLED=1` in the envi
 
 ## Maintenance and upgrade
 
-The installer is fresh-install only. For an upgrade, take a verified backup, run CI and test migrations against an isolated copy of the database and keys. Stop the service, stage reviewed code and a new virtual environment at its final path, preserve the environment and credentials, start the service and check health. Do not run two workers against one database. If a migration changes the database, rollback code and the matching DB backup together. A restored old DB may contain revoked subscriptions or stale queues; keep delivery disabled while assessing and reconciling this risk. Automated in-place upgrades and rollback are not provided by this candidate.
+Only installations created by this repository's installer are supported; do not use these scripts on the original manually managed Debian-salon backend. Custom systemd drop-ins and unfinished maintenance are rejected. Review a clean checkout, CI and dependencies before executing as root. Create a private backup directory:
+
+```sh
+sudo install -d -m 0700 /root/nault-backups
+sudo bash scripts/upgrade.sh production /root/nault-backups
+```
+
+The script builds a new venv at a stable versioned path and runs all tests before downtime. It locks maintenance operations, stops the service, makes a protected snapshot, installs the candidate and starts with maintenance enabled (no external mutations or deliveries). A successful local health check is required before activation. During candidate validation only, automatic systemd restarts are disabled and a failed or inactive service triggers immediate rollback; an active candidate awaiting node connectivity retains the normal health-check retry budget. Removing the temporary gate restores the normal restart policy. Before activation failures attempt rollback of the previous code, venv and matching offline state. Once activation starts, automatic DB rollback is forbidden because clients may already have changed subscriptions or deliveries may have been accepted. A post-activation failure stops the service for investigation. Unexpected power loss or a killed process may leave recovery directories and the maintenance gate; inspect them and the backup before restarting. Configuration and credentials are not replaced by an upgrade. The script does not migrate arbitrary installations, update Apache or modify firewall rules. Retain the archive and review old versioned venvs before manually pruning unused ones.
 
 ## Backup and restore
 
-Create a private backup destination: `sudo install -d -m 0700 /root/nault-backups`. Run `sudo bash scripts/backup.sh production /root/nault-backups`. This stops the service for a consistent backup and restarts it if it was active. The archive includes credentials, DB, configuration, unit and source. It is NOT encrypted; store it encrypted at rest/off-site and restrict access. The checksum detects corruption, not malicious changes.
+```sh
+sudo bash scripts/backup.sh production /root/nault-backups
+sudo bash scripts/restore.sh production /root/nault-backups/ARCHIVE.tar.gz /root/nault-backups --confirm-restore
+```
 
-Restore only on an isolated clean system of the same profile, using a trusted archive and matching code/dependencies. Verify the checksum, inspect the archive paths, and create the service account using the installer or equivalent manual setup. Stop the service and preserve the current installation if any. Extract into a private staging directory first; do not blindly extract into `/`. Restore the matching source, service unit, configuration and DB into their original paths, with root-owned mode 0700 config directory and 0600 secrets, and service-owned mode 0700 state directory and 0600 DB. Ensure DB ownership matches the local service UID/GID rather than the archive numeric UID. Preserve all relevant SQLite files from the stopped snapshot, run `sqlite3 /var/lib/nault-push/subscriptions.sqlite 'PRAGMA integrity_check;'`, and disable delivery and registration before startup. Restore the matching venv by reinstalling the pinned requirements. Run `systemctl daemon-reload`, start and check health. Never expose a clone of a production database or enable its delivery on the VM. Validate actual restoration using synthetic test data and keys only. Restore is manual pending VM validation.
+Backups contain secrets and are not encrypted: restrict access and encrypt off-site storage. Checksums detect corruption, not malicious modification. Restore is deliberately limited to an existing managed installation of the same profile, origin, code, dependencies and systemd unit. It requires the original trusted backup and checksum. The archive is extracted into private staging using a restricted regular-file/directory allowlist; the database is checked before service downtime. A pre-restore snapshot is retained. The restored service starts in maintenance mode with both enrollment and delivery disabled; if verification fails, it stays offline and recovery directories remain. Do not restore old subscriptions without reviewing revocations and stale queued notifications. Do not enable a clone of production on a test VM. Full bare-metal recovery or restoration across code versions is manual: install the exact matching version and profile on an isolated system, then restore; never silently overwrite a newer live database.
+
+After successful restore and explicit review, stop the service, remove only the generated `/etc/systemd/system/nault-push.service.d/99-nault-maintenance.conf` (use the test unit name for test), reload systemd and start. Enrollment and delivery remain disabled in backend.env until deliberately enabled. Do not remove this gate after an interrupted upgrade without inspecting code, database and credentials first.
 
 ## VM acceptance
 
 1. Fresh Debian 13 install with a separate origin and keys, local RsNano, and Apache.
-2. All 39 original tests plus CI; schema v4 and restart integrity.
+2. All original tests and new maintenance/archive tests plus CI; schema v4 and restart integrity.
 3. Verify public config, strict origin, trusted client headers, quotas, internal routes blocked, disabled defaults.
 4. Controlled incoming/outgoing/update-only enrollment and release baseline. Verify restart, disconnect/reconciliation, opt-out and deletion.
-5. Verify backup/restore with synthetic subscriptions and matching keys; test installer refusal on rerun (no changes to secrets or state).
+5. Verify backup/restore with synthetic subscriptions and matching keys; test installer refusal on rerun. Exercise successful upgrade, failed pre-activation upgrade/rollback, post-activation failure, concurrent operation refusal and interrupted maintenance recovery.
 6. Run controlled real-browser tests; record platform limitations. Only then consider v1.0.0.

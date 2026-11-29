@@ -23,6 +23,10 @@ curl -fsS http://127.0.0.1:7085/healthz
 
 Replace the example values. The installer deliberately refuses existing or partial installations; it does not overwrite secrets, migrate an existing deployment, alter Apache or apply firewall rules. It generates independent local secrets and starts the service with enrollment and delivery disabled. Configure the existing HTTPS vhost from `config/apache.conf.example`, validate the firewall and public API, then follow [operations](docs/operations.md) before enabling either gate. Do not run this installer over Debian-salon's existing service.
 
+## Maintenance
+
+Managed installations support guarded upgrades and protected offline snapshots. Restore is limited to matching code and configuration; review [operations](docs/operations.md) before use. These scripts require VM acceptance testing and must not be run over the original manual Debian-salon installation.
+
 ## Development
 
 ```sh
@@ -35,7 +39,7 @@ export NAULT_PUSH_VAPID_CONTACT=mailto:operator@example.org
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-The 39 inherited tests exercise subscriptions, quotas, enrollment, chain confirmations, delivery, release announcements, schema migrations and actual Web Push payload encryption (mock transport). CI runs both profiles. Dependencies are pinned to the inventory of the production installation; the clean build must confirm availability and compatibility. No live push is sent by the tests.
+The 39 inherited tests and additional maintenance/archive tests exercise subscriptions, quotas, enrollment, chain confirmations, delivery, release announcements, schema migrations and actual Web Push payload encryption (mock transport). CI runs both profiles. Dependencies are pinned to the inventory of the production installation; the clean build must confirm availability and compatibility. No live push is sent by the tests.
 
 - [SQLite schema and migrations](docs/schema.md)
 - [Installation, maintenance, backup and restoration](docs/operations.md)

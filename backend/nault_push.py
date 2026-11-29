@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from settings import (
     HOST, PORT, DB_PATH, PROFILE,
     PROXY_AUTH_REQUIRED,
-    SUBSCRIPTIONS_ENABLED, DELIVERY_ENABLED, RPC_URL
+    SUBSCRIPTIONS_ENABLED, DELIVERY_ENABLED, RPC_URL, MAINTENANCE
 )
 
 logging.basicConfig(
@@ -133,12 +133,20 @@ async def health(request):
             "rsnano_rpc": rpc_ok,
             "vapid": True,
             "subscriptions_enabled": SUBSCRIPTIONS_ENABLED,
+            "maintenance": MAINTENANCE,
             **monitor_health,
             **request.app["delivery"].health()
         },
         status=200 if healthy else 503,
         headers={"Cache-Control": "no-store"}
     )
+
+
+@web.middleware
+async def maintenance_gate(request, handler):
+    if MAINTENANCE and (request.method, request.path) not in (("GET", "/healthz"), ("GET", "/api/push/config")):
+        return web.json_response({"error": "maintenance"}, status=503, headers={"Cache-Control": "no-store"})
+    return await handler(request)
 
 
 def main():
@@ -169,7 +177,7 @@ def main():
         if len(supplied) != 1 or not hmac.compare_digest(supplied[0].encode(), secret.encode()):
             return web.json_response({"error": "forbidden"}, status=403, headers={"Cache-Control":"no-store"})
         return await handler(request)
-    app = web.Application(client_max_size=32 * 1024, middlewares=[proxy_gate])
+    app = web.Application(client_max_size=32 * 1024, middlewares=[maintenance_gate, proxy_gate])
     app["vapid_public_key"] = load_vapid_public_key()
 
     storage_key = (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "storage.key").read_bytes()
