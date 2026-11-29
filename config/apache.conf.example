@@ -1,0 +1,17 @@
+# Include INSIDE the existing TLS virtual host, before broad proxy rules.
+# Requires mod_proxy, mod_proxy_http, mod_headers, mod_authz_core.
+# Production example; test profile uses port 7086 and authenticated proxy.
+ProxyPassMatch "^(/api/push/(?:config|subscriptions(?:/[A-Za-z0-9_-]{32})?))$" "http://127.0.0.1:7085$1"
+<LocationMatch "^/api/push/(?:config|subscriptions(?:/[A-Za-z0-9_-]{32})?)$">
+    LimitRequestBody 32768
+    RequestHeader unset X-Nault-Client-IP
+    RequestHeader set X-Nault-Client-IP "expr=%{REMOTE_ADDR}"
+    RequestHeader unset X-Nault-Release-Token
+</LocationMatch>
+<LocationMatch "^/(?:healthz|internal(?:/|$))">
+    Require all denied
+</LocationMatch>
+# Review access/error/ModSecurity audit logs: do not record subscription IDs,
+# Authorization, request bodies, endpoints or account associations.
+# If a trusted upstream proxy is used, configure mod_remoteip explicitly;
+# never trust a client-supplied X-Forwarded-For.

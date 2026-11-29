@@ -1,0 +1,26 @@
+name: Backend CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.12', '3.13']
+        profile: [production, test]
+    env:
+      PYTHONPATH: backend:tests
+      NAULT_PUSH_PROFILE: ${{ matrix.profile }}
+      NAULT_PUSH_ORIGIN: https://wallet.example.org
+      NAULT_PUSH_VAPID_CONTACT: mailto:operator@example.org
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pip check
+      - run: python -m compileall -q backend tests
+      - run: python -m unittest discover -s tests -v
+      - run: bash -n scripts/install.sh scripts/backup.sh

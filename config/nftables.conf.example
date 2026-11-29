@@ -1,0 +1,6 @@
+# Example rules for an existing inet input chain, NOT a complete ruleset.
+# Add before broad accepts, after any required loopback accept.
+# iifname "lo" accept
+# iifname != "lo" tcp dport { 7076, 7078, 7085, 7086 } drop
+# Keep existing P2P/SSH/HTTPS rules and outbound DNS + TCP 443.
+# Verify with nft -c -f YOUR_RULESET before applying; never flush rules blindly.

@@ -1,0 +1,5 @@
+# Security considerations
+
+Never publish VAPID keys, storage keys, proxy or release credentials, subscription databases, logs or real subscription fixtures. The backend monitors public Nano addresses but account-to-device association is sensitive. Subscription payloads are encrypted at rest, but account mappings are not encrypted; protect the entire state directory and backups. No wallet secret is required. Use a dedicated systemd user and loopback-only listeners. Push endpoint host/path validation, public DNS address checks and no redirects reduce SSRF exposure; review provider rules as providers evolve. Never enable remote RPC control or trust arbitrary reverse proxy headers.
+
+This is an initial candidate, not an independently audited release. Remaining work includes clean VM installation, dependency/security review, Apache log/ModSecurity policy verification, retention and load testing, and real-device testing. Report suspected issues privately to the repository maintainer; do not include real tokens or subscriber identifiers in reports.

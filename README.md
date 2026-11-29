@@ -1,0 +1,45 @@
+# Nault Web Push Backend
+
+Self-hosted Python backend for installed Nault PWAs: incoming Nano, outgoing Nano and verified PWA release notifications. Uses SQLite, encrypted Web Push/VAPID and local read-only RsNano RPC/WebSocket. No wallet seed, private key or signing capability is required.
+
+**Status:** initial repository candidate extracted from the tested Debian-salon production source. Installation and portability changes are not yet validated on a clean Debian 13 VM. Apple real-device delivery remains unverified. Web Push is best-effort, not a reliable security alarm.
+
+## Prerequisites
+
+- Debian 13 or Ubuntu with systemd, Python 3.12/3.13 (dependency compatibility subject to CI), Apache HTTPS and a synced local RsNano live-network node.
+- Local IPv6 loopback RPC 7076 and WebSocket 7078 (ports configurable); confirmations must be enabled. No RPC write access is required.
+- A Nault PWA supporting the API contract in [Nault PR #92](https://github.com/twister65/Nault/pull/92).
+- Outbound DNS and HTTPS to supported push services, and a valid operator email for VAPID.
+
+## Fresh installation
+
+Review the code and CI before running as root. On a clean VM:
+
+```sh
+sudo bash scripts/install.sh production https://wallet.example.org mailto:operator@example.org
+sudo systemctl status nault-push
+curl -fsS http://127.0.0.1:7085/healthz
+```
+
+Replace the example values. The installer deliberately refuses existing or partial installations; it does not overwrite secrets, migrate an existing deployment, alter Apache or apply firewall rules. It generates independent local secrets and starts the service with enrollment and delivery disabled. Configure the existing HTTPS vhost from `config/apache.conf.example`, validate the firewall and public API, then follow [operations](docs/operations.md) before enabling either gate. Do not run this installer over Debian-salon's existing service.
+
+## Development
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+export PYTHONPATH=backend:tests
+export NAULT_PUSH_PROFILE=production
+export NAULT_PUSH_ORIGIN=https://wallet.example.org
+export NAULT_PUSH_VAPID_CONTACT=mailto:operator@example.org
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+The 39 inherited tests exercise subscriptions, quotas, enrollment, chain confirmations, delivery, release announcements, schema migrations and actual Web Push payload encryption (mock transport). CI runs both profiles. Dependencies are pinned to the inventory of the production installation; the clean build must confirm availability and compatibility. No live push is sent by the tests.
+
+- [SQLite schema and migrations](docs/schema.md)
+- [Installation, maintenance, backup and restoration](docs/operations.md)
+- [Release announcements](docs/releases.md)
+- [Security considerations](SECURITY.md)
+
+License selection and source provenance review are pending; no new license is asserted by this candidate.
