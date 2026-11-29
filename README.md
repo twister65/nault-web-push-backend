@@ -42,4 +42,6 @@ The 39 inherited tests exercise subscriptions, quotas, enrollment, chain confirm
 - [Release announcements](docs/releases.md)
 - [Security considerations](SECURITY.md)
 
-License selection and source provenance review are pending; no new license is asserted by this candidate.
+## License
+
+The original code and documentation of this project are licensed under the [MIT License](LICENSE) (SPDX: `MIT`). Third-party dependencies retain their own licenses and applicable notices.
