@@ -64,7 +64,8 @@ systemctl stop "$s.service"
 snapshot
 cp -a -- "$state" "$work/state.partial"
 mv "$work/state.partial" "$work/state"
-enable_gate
+# Do not restart a crashing candidate while validating it.
+enable_gate 1
 mv "$app/backend" "$work/backend"
 mv "$app/venv" "$work/venv"
 cp -p "$app/requirements.txt" "$work/requirements.txt.partial"
@@ -73,7 +74,7 @@ cp -a "$candidate/backend" "$app/backend"
 ln -s "$candidate/venv" "$app/venv"
 cp "$candidate/requirements.txt" "$app/requirements.txt"
 systemctl start "$s.service"
-health 1 || die 'Candidate failed maintenance health check'
+health 1 1 || die 'Candidate failed maintenance health check'
 systemctl stop "$s.service"
 integrity "$db"
 # Commit point: after opening the API/transport, never restore old subscriptions automatically.

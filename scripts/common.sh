@@ -57,6 +57,9 @@ snapshot() {
 enable_gate() {
     install -d -m 0755 "$drop"
     printf '[Service]\nEnvironment=NAULT_PUSH_MAINTENANCE=1\n' > "$gate"
+    if [[ ${1:-0} == 1 ]]; then
+        printf 'Restart=no\n' >> "$gate"
+    fi
     chmod 0644 "$gate"
     systemctl daemon-reload
 }
@@ -65,8 +68,14 @@ remove_gate() {
     systemctl daemon-reload
 }
 health() {
-    local expected=$1 attempt
+    local expected=$1 fail_fast=${2:-0} attempt active_state
     for attempt in $(seq 1 30); do
+        if [[ $fail_fast == 1 ]]; then
+            active_state=$(systemctl show "$s.service" -p ActiveState --value) || return 1
+            case "$active_state" in
+                failed|inactive) return 1;;
+            esac
+        fi
         if systemctl is-active --quiet "$s.service" && python3 - "$port" "$expected" <<'PY'
 import json, sys, urllib.request
 try:
