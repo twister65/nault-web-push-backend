@@ -142,6 +142,13 @@ async def health(request):
     )
 
 
+@web.middleware
+async def maintenance_gate(request, handler):
+    if MAINTENANCE and (request.method, request.path) not in (("GET", "/healthz"), ("GET", "/api/push/config")):
+        return web.json_response({"error": "maintenance"}, status=503, headers={"Cache-Control": "no-store"})
+    return await handler(request)
+
+
 def main():
     initialize_database()
 
@@ -155,8 +162,6 @@ def main():
         raise RuntimeError('Invalid independent release credential')
     @web.middleware
     async def proxy_gate(request, handler):
-        if MAINTENANCE and (request.method, request.path) not in (("GET", "/healthz"), ("GET", "/api/push/config")):
-            return web.json_response({"error": "maintenance"}, status=503, headers={"Cache-Control": "no-store"})
         if request.path == '/internal/releases':
             peer = request.transport.get_extra_info('peername') if request.transport else None
             supplied = request.headers.getall('X-Nault-Release-Token', [])
@@ -172,7 +177,7 @@ def main():
         if len(supplied) != 1 or not hmac.compare_digest(supplied[0].encode(), secret.encode()):
             return web.json_response({"error": "forbidden"}, status=403, headers={"Cache-Control":"no-store"})
         return await handler(request)
-    app = web.Application(client_max_size=32 * 1024, middlewares=[proxy_gate])
+    app = web.Application(client_max_size=32 * 1024, middlewares=[maintenance_gate, proxy_gate])
     app["vapid_public_key"] = load_vapid_public_key()
 
     storage_key = (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "storage.key").read_bytes()

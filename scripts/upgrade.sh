@@ -62,14 +62,16 @@ trap 'exit 143' TERM
 phase=offline
 systemctl stop "$s.service"
 snapshot
-cp -a -- "$state" "$work/state"
+cp -a -- "$state" "$work/state.partial"
+mv "$work/state.partial" "$work/state"
+enable_gate
 mv "$app/backend" "$work/backend"
 mv "$app/venv" "$work/venv"
-cp -p "$app/requirements.txt" "$work/requirements.txt"
+cp -p "$app/requirements.txt" "$work/requirements.txt.partial"
+mv "$work/requirements.txt.partial" "$work/requirements.txt"
 cp -a "$candidate/backend" "$app/backend"
 ln -s "$candidate/venv" "$app/venv"
 cp "$candidate/requirements.txt" "$app/requirements.txt"
-enable_gate
 systemctl start "$s.service"
 health 1 || die 'Candidate failed maintenance health check'
 systemctl stop "$s.service"
