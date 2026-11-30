@@ -1,0 +1,6 @@
+# Optional vhost-wide privacy policy; not suitable for a shared vhost
+# without operator review. Install the root-owned filter and log first.
+ErrorLog "|/usr/bin/python3 -I /usr/local/sbin/nault-push-error-filter.py"
+ErrorLogFormat "[%-m:%l] %M"
+CustomLog /var/log/apache2/nault-push-access.log "%t %>s %D"
+# Replace existing raw vhost access/error logs, do not add a duplicate log.

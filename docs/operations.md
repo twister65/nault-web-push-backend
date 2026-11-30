@@ -2,6 +2,8 @@
 
 ## Configure and activate
 
+For optional WAF, privacy-safe logging, firewall examples and staged rollout/rollback, follow [Apache integration](apache-integration.md). The examples are not applied by the installer.
+
 `/etc/nault-push/backend.env` is root-only. Adjust the origin, VAPID contact, loopback node ports and quotas as necessary. The systemd service reads keys using LoadCredential. Production uses port 7085; a separate test profile uses port 7086, a separate user, DB and keys, and requires `X-Nault-Test-Token` injected by a trusted server-side proxy. Never put this token in browser code. A test proxy must overwrite `X-Nault-Client-IP` from a trusted client address; if that cannot be guaranteed, do not enable registration. The sample Apache rules cover production only; remote Vercel staging proxy setup is deployment-specific.
 
 Copy/adapt the Apache snippet inside the HTTPS vhost. Check `apache2ctl configtest` before reloading. Ensure `/api/push/config` works on the PWA origin and `/healthz` and `/internal/releases` are inaccessible externally. Ensure the backend and native RPC/WS ports are not publicly reachable. Preserve the existing PWA, RPC and PoW routes. Review Apache/ModSecurity audit logging and conditional access-log exclusions; do not log API authorization, account lists, endpoint IDs or request bodies. The sample firewall rules are intentionally not an automated firewall replacement.

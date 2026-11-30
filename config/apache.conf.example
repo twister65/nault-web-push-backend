@@ -1,5 +1,7 @@
 # Include INSIDE the existing TLS virtual host, before broad proxy rules.
 # Requires mod_proxy, mod_proxy_http, mod_headers, mod_authz_core.
+# For optional scoped ModSecurity body limits and privacy logging, see docs/apache-integration.md.
+# LimitRequestBody alone did not reject oversized proxied bodies in VM tests.
 # Production example; test profile uses port 7086 and authenticated proxy.
 ProxyPassMatch "^(/api/push/(?:config|subscriptions(?:/[A-Za-z0-9_-]{32})?))$" "http://127.0.0.1:7085$1"
 <LocationMatch "^/api/push/(?:config|subscriptions(?:/[A-Za-z0-9_-]{32})?)$">
