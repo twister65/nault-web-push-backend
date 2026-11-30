@@ -2,7 +2,7 @@
 
 Self-hosted Python backend for installed Nault PWAs: incoming Nano, outgoing Nano and verified PWA release notifications. Uses SQLite, encrypted Web Push/VAPID and local read-only RsNano RPC/WebSocket. No wallet seed, private key or signing capability is required.
 
-**Status:** initial repository candidate extracted from the tested Debian-salon production source. Installation and portability changes are not yet validated on a clean Debian 13 VM. Apple real-device delivery remains unverified. Web Push is best-effort, not a reliable security alarm.
+**Status:** initial repository candidate extracted from the tested Debian-salon production source. Managed installation, maintenance and initial Apache/firewall integration have been exercised on an isolated Debian 13 VM; see the acceptance notes and remaining checks. Apple real-device delivery remains unverified. Web Push is best-effort, not a reliable security alarm.
 
 ## Prerequisites
 
@@ -41,6 +41,7 @@ export NAULT_PUSH_VAPID_CONTACT=mailto:operator@example.org
 
 The 39 inherited tests and additional maintenance/archive tests exercise subscriptions, quotas, enrollment, chain confirmations, delivery, release announcements, schema migrations and actual Web Push payload encryption (mock transport). CI runs both profiles. Dependencies are pinned to the inventory of the production installation; the clean build must confirm availability and compatibility. No live push is sent by the tests.
 
+- [Apache, ModSecurity, logging and nftables integration](docs/apache-integration.md)
 - [SQLite schema and migrations](docs/schema.md)
 - [Installation, maintenance, backup and restoration](docs/operations.md)
 - [Release announcements](docs/releases.md)

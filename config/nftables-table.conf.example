@@ -1,0 +1,8 @@
+# Standalone additive table; no flush ruleset, no global policy changes.
+# Review existing firewall and port assignments before including once.
+table inet nault_push {
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname != "lo" tcp dport { 7076, 7078, 7085, 7086 } counter drop
+    }
+}

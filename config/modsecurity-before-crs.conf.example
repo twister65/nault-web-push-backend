@@ -1,0 +1,9 @@
+# Load BEFORE CRS request rules (phase 1). Replace the example hostname.
+# Reserve an unused local rule ID; do not install duplicate IDs.
+# This exception removes only CRS rule 911100 for PUT/DELETE on a capability URL.
+SecRule REQUEST_HEADERS:Host "@rx ^wallet[.]example[.]org(?::443)?$" \
+    "id:10001,phase:1,pass,nolog,t:none,chain"
+    SecRule REQUEST_FILENAME "@rx ^/api/push/subscriptions/[A-Za-z0-9_-]{32}$" \
+        "t:none,chain"
+        SecRule REQUEST_METHOD "@rx ^(?:PUT|DELETE)$" \
+            "t:none,ctl:ruleRemoveById=911100"

@@ -1,0 +1,13 @@
+# Optional ModSecurity 2.9 integration. Include INSIDE the TLS vhost.
+# Requires mod_security2 and OWASP CRS. Review existing settings first.
+# Enable blocking only after functional tests on a separate origin.
+# Do not globally disable audit logging for other virtual hosts.
+<LocationMatch "^/api/push/(?:config|subscriptions(?:/[A-Za-z0-9_-]{32})?)$">
+    SecRuleEngine On
+    SecRequestBodyAccess On
+    SecRequestBodyLimit 32768
+    SecRequestBodyNoFilesLimit 32768
+    SecRequestBodyLimitAction Reject
+    SecAuditEngine Off
+    SecDebugLogLevel 0
+</LocationMatch>
