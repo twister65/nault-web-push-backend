@@ -23,6 +23,8 @@ curl -fsS http://127.0.0.1:7085/healthz
 
 Replace the example values. The installer deliberately refuses existing or partial installations; it does not overwrite secrets, migrate an existing deployment, alter Apache or apply firewall rules. It generates independent local secrets and starts the service with enrollment and delivery disabled. Configure the existing HTTPS vhost from `config/apache.conf.example`, validate the firewall and public API, then follow [operations](docs/operations.md) before enabling either gate. Do not run this installer over Debian-salon's existing service.
 
+An optional systemd watchdog for the Apache privacy logger is documented in [Apache integration](docs/apache-integration.md#optional-apache-privacy-logger-watchdog). It is separately installed and enabled by the operator, not by the backend installer. It checks process presence, not continuous log delivery; review the supported layout and validation limits before enabling it.
+
 ## Maintenance
 
 Managed installations support guarded upgrades and protected offline snapshots. Restore is limited to matching code and configuration; review [operations](docs/operations.md) before use. These scripts require VM acceptance testing and must not be run over the original manual Debian-salon installation.

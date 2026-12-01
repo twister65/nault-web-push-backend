@@ -27,6 +27,61 @@ Replace, do not duplicate, the vhost's ErrorLog/ErrorLogFormat/CustomLog with [a
 
 Repeat synthetic tests: random 32-character subscription ID, fake authorization token and unique script marker in JSON and URL. Expect unauthorized DELETE 401 and WAF 403 for attack probes; inspect all current Apache logs, Apache/backend journals and any additional log destinations for exact markers without printing real data. Confirm new filtered events including waf_block and ensure no match. Check clean legitimate requests, malformed/oversize requests and proxy errors. Re-run after log rotation/restart.
 
+
+## Optional Apache privacy logger watchdog
+
+The privacy logger is not a backend dependency. Enable this optional watchdog only for an Apache instance using the exact reviewed privacy filter and dedicated log destination above. It is not a security alarm or a substitute for checking that logs are actually written. It never starts Apache, restarts the backend, modifies the firewall or handles subscriptions.
+
+Supported layout for this candidate: Debian 13-style `apache2.service`, systemd with unified cgroup v2, /usr/sbin/apache2, /run/apache2/apache2.pid (regular root:root 0644, one link, protected root-owned parent), the exact /usr/bin/python3 -I /usr/local/sbin/nault-push-error-filter.py command, and /var/log/apache2 (0750 root:adm) with nault-push-redacted.log (0640 root:adm, one link). Other layouts, multiple Apache instances and Ubuntu need explicit review and validation; do not weaken ownership or cgroup checks to force compatibility. The watchdog assumes the trusted Apache privacy configuration is already installed. No modifications to the distribution Apache unit are needed.
+
+With a private backup of any previous watchdog files, review the script and install it explicitly:
+
+```sh
+sudo install -o root -g root -m 0755 scripts/apache-logger-watchdog.sh /usr/local/sbin/nault-push-logger-watchdog.sh
+sudo install -o root -g root -m 0644 config/nault-push-logger-watchdog.service /etc/systemd/system/
+sudo install -o root -g root -m 0644 config/nault-push-logger-watchdog.timer /etc/systemd/system/
+sudo systemd-analyze verify /etc/systemd/system/nault-push-logger-watchdog.service /etc/systemd/system/nault-push-logger-watchdog.timer
+sudo apache2ctl configtest
+sudo systemctl daemon-reload
+sudo systemctl start nault-push-logger-watchdog.service
+sudo journalctl -u nault-push-logger-watchdog.service -n 20 --no-pager
+```
+
+If the filter is healthy, the manual run reports Logger healthy: process present; it must not reload Apache. If MainPID=0 it uses the native PID only after checking the protected PID file, root Apache executable and cgroup. A conflicting PID, failed lookup, mismatched process identity or unsafe destination is an error, not evidence that the logger is absent. A stopped or transitioning Apache is left alone. Check an actual synthetic HTTPS 403 and a corresponding new redacted record before enabling the timer:
+
+```sh
+sudo systemctl enable --now nault-push-logger-watchdog.timer
+systemctl list-timers --all
+sudo journalctl -u nault-push-logger-watchdog.service -b --no-pager
+```
+
+The timer checks at boot and approximately every 60 seconds (accuracy 5 seconds). The root-only runtime directory and flock serialize watchdog invocations; a monotonic 300-second cooldown survives oneshot executions within the same boot, not a reboot. After a confirmed absence, the watchdog records the attempt, runs Apache configtest, rechecks identity, log permissions and active state, requests a graceful reload and checks the filter again. Errors are visible as a failed oneshot; no automatic restart of Apache is attempted. A reload affects the whole Apache instance, including other vhosts: stage the change, review the impact and monitor the journal. Missing logs, output failures, a blocked or stopped process, disk exhaustion and events lost during an outage still require operator investigation; the process check cannot prove continuous delivery to disk. Monitor real writes independently without using subscription data.
+
+To opt out, stop and disable the timer first, let any running oneshot finish, and remove only the optional files you installed:
+
+```sh
+sudo systemctl disable --now nault-push-logger-watchdog.timer
+systemctl status nault-push-logger-watchdog.service --no-pager
+# Continue only when the oneshot is no longer running.
+sudo systemctl reset-failed nault-push-logger-watchdog.service
+sudo rm /etc/systemd/system/nault-push-logger-watchdog.timer /etc/systemd/system/nault-push-logger-watchdog.service /usr/local/sbin/nault-push-logger-watchdog.sh
+sudo systemctl daemon-reload
+```
+
+Restore previous watchdog files instead if they existed. Do not remove the privacy filter, Apache snippets, logs, backend or keys. The runtime state is temporary; the cooldown is per boot.
+
+### Watchdog prototype acceptance — 2026-12-01
+
+Isolated Debian 13 VM, Apache 2.4.71, systemd 257.13, subscriptions and delivery disabled:
+
+- Manual healthy check, controlled SIGKILL and graceful recovery: filter returned and redacted journal grew by 82 bytes, with Apache/backend PIDs unchanged.
+- Second interruption within 300 seconds: recovery refused and previous timestamp preserved; manual restoration succeeded. Unsafe 0644 log refused; 0640 permissions restored. Voluntary Apache stop respected.
+- Periodic timer and controlled automatic recovery: 8 seconds observed in that trial, no service restart, HTTPS 403 and redacted journal append. Timer persisted across VM reboot.
+- Cold start showed MainPID=0 even though the root Apache process, native PID file and filter were present; actual log writes succeeded. The original process detection would reload unnecessarily.
+- Corrected prototype: native PID fallback preserved the healthy filter and produced no reload with MainPID=0. A controlled SIGKILL with MainPID=0 then recovered the filter, retained Apache/backend PIDs and wrote a fresh redacted event (574 to 656 bytes, HTTP 403).
+
+These are prototype results, not acceptance of the final repository revision. The repository adds stricter identity checks, pre-reload revalidation, explicit lookup errors and isolated tests. Re-run the exact installed revision on the VM before merge/production, including cold start, refusal paths, recovery and timer persistence. Ubuntu and blocked-but-present filter recovery are not validated. Real push/WAF and remaining release acceptance are separate gates.
+
 ## nftables
 
 Use [nftables.conf.example](../config/nftables.conf.example) in the existing firewall or the optional [nftables-table.conf.example](../config/nftables-table.conf.example) as an independent table. Choose one approach, not both. Confirm the node/backend ports are intended to be private; retain public P2P (7075/7071 if applicable), SSH, HTTP/HTTPS, existing NAT and outbound DNS/HTTPS. Check the existing rules and persistence mechanism; never replace or flush a production ruleset. Validate the candidate with nft -c -f before applying. For an independent table, load once and arrange an include in the operator-managed persistent ruleset; do not reload a global file containing flush ruleset unless its full contents are reviewed. Roll back the independent table with nft delete table inet nault_push and remove its persistent include; do not delete unrelated tables.
