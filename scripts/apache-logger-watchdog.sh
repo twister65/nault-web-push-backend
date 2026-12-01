@@ -11,7 +11,7 @@ COOLDOWN=300
 
 error() {
     printf 'ERROR: %s\n' "$1" >&2
-    return 2
+    return 0
 }
 
 # 0 = active, 1 = inactive/transitioning (do not intervene), 2 = unknown.
@@ -39,7 +39,7 @@ native_pid() {
     dir=$(dirname "$PIDFILE")
     [[ ! -L "$dir" && -d "$dir" && ! -L "$PIDFILE" && -f "$PIDFILE" ]] ||
         { error "unsafe Apache PID file"; return 2; }
-    read -r owner mode < <(stat -c '%u %a' "$dir")
+    read -r owner mode < <(stat -c '%u %a' "$dir") || return 2
     [[ "$owner" == 0 && "$mode" =~ ^[0-7]{3,4}$ ]] &&
         (( (8#$mode & 0022) == 0 )) &&
         [[ "$(stat -c '%U:%G %a %h' "$PIDFILE")" == "root:root 644 1" ]] ||
@@ -122,7 +122,14 @@ uptime_seconds() {
 watchdog() {
     local rc now last i
     exec 9>"$STATE/lock"
-    flock -n 9 || return 0
+    if flock -n -E 75 9; then
+        :
+    else
+        rc=$?
+        [[ "$rc" == 75 ]] && return 0
+        error "watchdog lock unavailable"
+        return 1
+    fi
     if apache_active; then
         :
     else
