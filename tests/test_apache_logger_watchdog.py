@@ -8,7 +8,7 @@ SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "scripts/apache-logger-wa
 
 IDENTITY = r'''
 systemctl() {
-    case "$3" in
+    case "$4" in
         MainPID) echo "$MAIN" ;;
         ControlGroup) echo "$GROUP" ;;
         *) return 2 ;;
