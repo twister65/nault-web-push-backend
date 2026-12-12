@@ -41,7 +41,7 @@ def payload(row):
     tag = hashlib.sha256((row['generation'] + row['send_hash']).encode()).hexdigest()
     return json.dumps({'notification': {'title': title, 'body': body,
         'tag': 'nault-' + tag, 'data': {'onActionClick': {'default': {
-            'operation': 'openWindow', 'url': '/accounts'}}}}}, ensure_ascii=False).encode()
+            'operation': 'focusLastFocusedOrOpen', 'url': '/accounts'}}}}}, ensure_ascii=False).encode()
 
 
 class PushTransport:

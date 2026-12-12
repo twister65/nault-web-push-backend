@@ -119,4 +119,4 @@ def payload(row):
     title,body=TEXT[language]
     tag=hashlib.sha256(('release:'+row['deployment_id']).encode()).hexdigest()
     return json.dumps({'notification':{'title':title,'body':body.format(version=row['version']),
-        'tag':'nault-release-'+tag,'data':{'onActionClick':{'default':{'operation':'openWindow','url':'/'}}}}},ensure_ascii=False).encode()
+        'tag':'nault-release-'+tag,'data':{'onActionClick':{'default':{'operation':'focusLastFocusedOrOpen','url':'/'}}}}},ensure_ascii=False).encode()

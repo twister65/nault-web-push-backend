@@ -1,3 +1,4 @@
+import json
 import tempfile
 import time
 import unittest
@@ -8,6 +9,20 @@ from confirmations import Monitor, migrate, address
 from subscriptions import Store
 from test_subscriptions import registration
 from delivery import Delivery, payload
+
+class NotificationClickTest(unittest.TestCase):
+    def test_transaction_notifications_focus_existing_client_or_open_accounts(self):
+        for direction in ('incoming', 'outgoing'):
+            with self.subTest(direction=direction):
+                notification = json.loads(payload({
+                    'direction': direction, 'amount_raw': '1000',
+                    'language': 'fr', 'show_amounts': 0,
+                    'generation': 'fixture', 'send_hash': 'A' * 64
+                }))['notification']
+                self.assertEqual(notification['data']['onActionClick']['default'], {
+                    'operation': 'focusLastFocusedOrOpen', 'url': '/accounts'
+                })
+
 
 class DeliveryTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
