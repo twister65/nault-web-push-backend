@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic Nault Apache privacy logger check
+
+[Timer]
+OnBootSec=60s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=nault-push-logger-watchdog.service
+
+[Install]
+WantedBy=timers.target
