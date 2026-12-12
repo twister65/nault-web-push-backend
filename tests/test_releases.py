@@ -1,10 +1,11 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from contextlib import closing
 
 from subscriptions import Store
-from releases import record
+from releases import record, payload
 
 
 class ReleaseTest(unittest.TestCase):
@@ -58,6 +59,14 @@ class ReleaseTest(unittest.TestCase):
                 FROM release_outbox
                 ORDER BY id
             """).fetchall()
+
+    def test_release_notification_focuses_existing_client_or_opens_home(self):
+        notification = json.loads(payload({
+            'language': 'fr', 'deployment_id': 'a' * 64, 'version': '1.19.7'
+        }))['notification']
+        self.assertEqual(notification['data']['onActionClick']['default'], {
+            'operation': 'focusLastFocusedOrOpen', 'url': '/'
+        })
 
     def test_baseline_no_notification(self):
         result = record(
