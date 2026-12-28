@@ -23,6 +23,10 @@ curl -fsS http://127.0.0.1:7085/healthz
 
 Replace the example values. The installer deliberately refuses existing or partial installations; it does not overwrite secrets, migrate an existing deployment, alter Apache or apply firewall rules. It generates independent local secrets and starts the service with enrollment and delivery disabled. Configure the existing HTTPS vhost from `config/apache.conf.example`, validate the firewall and public API, then follow [operations](docs/operations.md) before enabling either gate. Do not run this installer over Debian-salon's existing service.
 
+## Docker self-hosting (candidate)
+
+See [Docker deployment](docs/docker.md) for a separate PWA and Web Push backend on a private Compose network. Container CI validates AMD64/ARM64 without publishing or sending real pushes. The systemd installation remains supported.
+
 ## Maintenance
 
 Managed installations support guarded upgrades and protected offline snapshots. Restore is limited to matching code and configuration; review [operations](docs/operations.md) before use. These scripts require VM acceptance testing and must not be run over the original manual Debian-salon installation.
