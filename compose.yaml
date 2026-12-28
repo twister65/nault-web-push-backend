@@ -1,0 +1,50 @@
+services:
+  pwa:
+    image: ${NAULT_PWA_IMAGE:?Set a validated Nault PWA image}
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      push:
+        ipv4_address: 172.29.65.2
+      frontend: {}
+    restart: unless-stopped
+    depends_on:
+      - web-push
+  web-push:
+    image: ${NAULT_PUSH_IMAGE:-nault-web-push-backend:local}
+    build: .
+    environment:
+      NAULT_PUSH_PROFILE: production
+      NAULT_PUSH_ORIGIN: ${NAULT_PUSH_ORIGIN:?Set HTTPS PWA origin}
+      NAULT_PUSH_VAPID_CONTACT: ${NAULT_PUSH_VAPID_CONTACT:?Set operator mailto}
+      NAULT_PUSH_NODE_HOST: ${NAULT_PUSH_NODE_HOST:?Set private RsNano hostname or IPv4}
+      NAULT_PUSH_RPC_PORT: ${NAULT_PUSH_RPC_PORT:-7076}
+      NAULT_PUSH_WS_PORT: ${NAULT_PUSH_WS_PORT:-7078}
+      NAULT_PUSH_PROXY_IP: 172.29.65.2
+      NAULT_PUSH_SUBSCRIPTIONS_ENABLED: ${NAULT_PUSH_SUBSCRIPTIONS_ENABLED:-0}
+      NAULT_PUSH_DELIVERY_ENABLED: ${NAULT_PUSH_DELIVERY_ENABLED:-0}
+    volumes:
+      - state:/var/lib/nault-push
+      - ./docker/credentials:/run/nault-credentials:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks:
+      push:
+        ipv4_address: 172.29.65.3
+      egress: {}
+    restart: unless-stopped
+networks:
+  push:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.29.65.0/29
+  egress: {}
+  frontend: {}
+volumes:
+  state: {}
