@@ -2,15 +2,28 @@ name: Docker backend
 on:
   push:
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish an already released stable version (select the version tag)
+        type: boolean
+        default: false
 permissions:
   contents: read
+env:
+  PUBLISH_REQUESTED: ${{ github.repository == 'twister65/nault-web-push-backend' && ((github.event_name == 'release' && !github.event.release.prerelease && vars.DOCKERHUB_PUBLISH == 'true') || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
 jobs:
   validate:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
@@ -23,8 +36,27 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Require an approved stable GitHub release
+        if: env.PUBLISH_REQUESTED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENABLED: ${{ vars.DOCKERHUB_PUBLISH }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$ENABLED" = true || { echo 'Docker Hub publishing is disabled'; exit 1; }
+          test "$GITHUB_REF_TYPE" = tag
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          python3 -c 'import sys; assert tuple(map(int, sys.argv[1][1:].split("."))) >= tuple(map(int, sys.argv[2].split(".")))' "$GITHUB_REF_NAME" "1.0.0"
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")"
+          git merge-base --is-ancestor HEAD origin/main
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,publishedAt \
+            | jq -e --arg tag "$GITHUB_REF_NAME" '.tagName == $tag and (.isDraft | not) and (.isPrerelease | not) and .publishedAt != null' >/dev/null
       - name: Build runtime image
-        run: docker compose build web-push
+        run: |
+          docker build --label "org.opencontainers.image.source=https://github.com/twister65/nault-web-push-backend" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$NAULT_PUSH_IMAGE" .
       - name: Run existing tests in image for both profiles
         run: |
           set -eu
@@ -48,8 +80,92 @@ jobs:
           docker compose config --quiet
           docker compose -p nault-smoke up -d --no-build
           bash docker/smoke.sh
+      - name: Export the exact tested image
+        if: env.PUBLISH_REQUESTED == 'true'
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' 'nault-web-push-backend:ci')" = "linux/$ARCH"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' 'nault-web-push-backend:ci')" = "$GITHUB_SHA"
+          mkdir -p release-image
+          docker save 'nault-web-push-backend:ci' | gzip -1 > release-image/image.tar.gz
+          (cd release-image && sha256sum image.tar.gz > image.sha256)
+      - name: Store tested image for publishing
+        if: env.PUBLISH_REQUESTED == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-image-${{ matrix.arch }}
+          path: release-image/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
       - name: Clean disposable stack
         if: always()
         run: |
           docker compose -p nault-smoke down -v --remove-orphans
           sudo rm -rf docker/credentials
+
+  publish:
+    needs: validate
+    if: ${{ github.repository == 'twister65/nault-web-push-backend' && ((github.event_name == 'release' && !github.event.release.prerelease && vars.DOCKERHUB_PUBLISH == 'true') || (github.event_name == 'workflow_dispatch' && inputs.publish)) && vars.DOCKERHUB_PUBLISH == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: dockerhub-release
+    concurrency:
+      group: dockerhub-release
+      cancel-in-progress: false
+    env:
+      IMAGE: twister32/nault-web-push-backend
+    steps:
+      - name: Download tested images from this run
+        uses: actions/download-artifact@v8
+        with:
+          pattern: docker-image-*
+          path: release-images
+      - name: Verify release tag does not already exist
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          status="$(curl --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' "https://hub.docker.com/v2/repositories/$IMAGE/tags/$version/")"
+          test "$status" = 404 || { echo "Refusing to overwrite an existing version or publish with an ambiguous registry response (HTTP $status)"; exit 1; }
+      - name: Verify and load both tested images
+        shell: bash
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            (cd "release-images/docker-image-$arch" && sha256sum -c image.sha256)
+            gzip -dc "release-images/docker-image-$arch/image.tar.gz" | docker load
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' 'nault-web-push-backend:ci')" = "linux/$arch"
+            test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' 'nault-web-push-backend:ci')" = "$GITHUB_SHA"
+            docker tag 'nault-web-push-backend:ci' "$IMAGE:${GITHUB_REF_NAME#v}-$arch"
+            docker image rm 'nault-web-push-backend:ci'
+          done
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish tested architecture images and version manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          for arch in amd64 arm64; do
+            docker push --platform "linux/$arch" "$IMAGE:$version-$arch" | tee "push-$arch.log"
+            digest="$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "push-$arch.log" | tail -n 1)"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf '%s\n' "$digest" > "$arch.digest"
+          done
+          amd64="$(cat amd64.digest)"
+          arm64="$(cat arm64.digest)"
+          docker buildx imagetools create --tag "$IMAGE:$version" "$IMAGE@$amd64" "$IMAGE@$arm64"
+          docker buildx imagetools inspect --raw "$IMAGE:$version" | jq -e --arg amd64 "$amd64" --arg arm64 "$arm64" '
+            (.manifests | length) == 2 and
+            any(.manifests[]; .platform.os == "linux" and .platform.architecture == "amd64" and .digest == $amd64) and
+            any(.manifests[]; .platform.os == "linux" and .platform.architecture == "arm64" and .digest == $arm64)'
+          docker buildx imagetools inspect "$IMAGE:$version" | tee -a "$GITHUB_STEP_SUMMARY"
