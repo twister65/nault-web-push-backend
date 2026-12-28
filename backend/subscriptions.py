@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives import hashes
 
 ALPHABET = '13456789abcdefghijkmnopqrstuwxyz'
 PREFS = ('notifyReceivable', 'notifyOutgoing', 'notifyUpdates')
-from settings import ORIGIN
+from settings import ORIGIN, trusted_proxy
 
 
 def configured_int(name, default, maximum):
@@ -315,11 +315,11 @@ class Store:
 
 def client_bucket(request):
     # The dedicated header is overwritten by the local Apache reverse proxy.
-    # Never trust X-Forwarded-For or headers received over a remote socket.
+    # Never trust X-Forwarded-For or headers from an untrusted peer.
     try:
         peer=request.transport.get_extra_info('peername')
-        if not peer or not ipaddress.ip_address(peer[0]).is_loopback:
-            raise ValueError('not a local proxy')
+        if not trusted_proxy(peer):
+            raise ValueError('not a trusted proxy')
         values=request.headers.getall('X-Nault-Client-IP',[])
         if len(values)!=1 or '%' in values[0]: raise ValueError('invalid client')
         addr=ipaddress.ip_address(values[0])
