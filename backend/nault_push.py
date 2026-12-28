@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import os
+import ipaddress
 import hmac
 import base64
 import sqlite3
@@ -20,7 +21,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from settings import (
     HOST, PORT, DB_PATH, PROFILE,
     PROXY_AUTH_REQUIRED,
-    SUBSCRIPTIONS_ENABLED, DELIVERY_ENABLED, RPC_URL, MAINTENANCE
+    SUBSCRIPTIONS_ENABLED, DELIVERY_ENABLED, RPC_URL, MAINTENANCE, CONTAINER, trusted_proxy
 )
 
 logging.basicConfig(
@@ -162,6 +163,14 @@ def main():
         raise RuntimeError('Invalid independent release credential')
     @web.middleware
     async def proxy_gate(request, handler):
+        if CONTAINER:
+            peer = request.transport.get_extra_info('peername') if request.transport else None
+            try:
+                local = ipaddress.ip_address(peer[0]).is_loopback
+            except (ValueError, TypeError, IndexError):
+                local = False
+            if not local and (not trusted_proxy(peer) or not request.path.startswith('/api/push/')):
+                return web.json_response({'error':'forbidden'}, status=403, headers={'Cache-Control':'no-store'})
         if request.path == '/internal/releases':
             peer = request.transport.get_extra_info('peername') if request.transport else None
             supplied = request.headers.getall('X-Nault-Release-Token', [])
