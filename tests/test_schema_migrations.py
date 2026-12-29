@@ -24,18 +24,18 @@ class SchemaMigrationTest(unittest.TestCase):
 
     def test_fresh_database(self):
         self.store.initialize()
-        self.assertEqual(self.version(), 4)
+        self.assertEqual(self.version(), 5)
 
     def test_migration_from_v1(self):
         self.store.initialize_base()
         self.assertEqual(self.version(), 1)
         self.store.initialize()
-        self.assertEqual(self.version(), 4)
+        self.assertEqual(self.version(), 5)
 
     def test_idempotent_initialization(self):
         for _ in range(3):
             self.store.initialize()
-            self.assertEqual(self.version(), 4)
+            self.assertEqual(self.version(), 5)
 
     def test_integrity_and_schema(self):
         self.store.initialize()
