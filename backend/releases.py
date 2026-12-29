@@ -55,7 +55,7 @@ def migrate_releases(store):
         v=db.execute('PRAGMA user_version').fetchone()[0]
         if v==3:
             db.executescript('BEGIN IMMEDIATE;\n'+SCHEMA+'\nCOMMIT;')
-        elif v!=4:
+        elif v not in (4,5):
             raise RuntimeError('unexpected release schema')
 
 
@@ -71,13 +71,14 @@ def record(store, data):
     now=int(time.time())
     with closing(store.connect()) as db, db:
         db.execute('BEGIN IMMEDIATE')
-        previous=db.execute('SELECT version,revision FROM release_deployments WHERE deployment_id=?',(fingerprint,)).fetchone()
+        previous=db.execute('SELECT 1 FROM release_fingerprints WHERE deployment_id=?',(fingerprint,)).fetchone()
         if previous:
             # A known fingerprint is never announced again, including rollback.
             return {'duplicate':True,'queued':0}
-        initialized=bool(db.execute('SELECT 1 FROM release_deployments LIMIT 1').fetchone())
+        initialized=bool(db.execute('SELECT 1 FROM release_fingerprints LIMIT 1').fetchone())
         if baseline == initialized:
             raise ValueError('baseline required first; subsequent events cannot be baseline')
+        db.execute('INSERT INTO release_fingerprints VALUES (?)',(fingerprint,))
         db.execute('INSERT INTO release_deployments VALUES (?,?,?,?,?)',(fingerprint,version,revision,now,int(baseline)))
         queued=0
         if not baseline:
