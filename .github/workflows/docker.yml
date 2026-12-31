@@ -1,0 +1,55 @@
+name: Docker backend
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      NAULT_PWA_IMAGE: nginx:1.30.5-alpine
+      NAULT_PUSH_IMAGE: nault-web-push-backend:ci
+      NAULT_PUSH_ORIGIN: https://wallet.example.org
+      NAULT_PUSH_VAPID_CONTACT: mailto:operator@example.org
+      NAULT_PUSH_NODE_HOST: offline-node.invalid
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build runtime image
+        run: docker compose build web-push
+      - name: Run existing tests in image for both profiles
+        run: |
+          set -eu
+          for profile in production test; do
+            docker run --rm --network none \
+              -e NAULT_PUSH_CONTAINER=0 -e NAULT_PUSH_PROFILE="$profile" \
+              -e NAULT_PUSH_ORIGIN -e NAULT_PUSH_VAPID_CONTACT \
+              -e PYTHONPATH=/app:/src/tests \
+              -v "$PWD:/src:ro" -w /src nault-web-push-backend:ci \
+              python -m unittest discover -s /src/tests -v
+          done
+      - name: Generate disposable credentials and test proxy
+        run: |
+          set -eu
+          mkdir -m 0700 docker/credentials
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out docker/credentials/vapid.pem
+          openssl rand -out docker/credentials/storage.key 32
+          openssl rand -hex 32 > docker/credentials/release.token
+          chmod 0600 docker/credentials/*
+          sudo chown -R 10001:10001 docker/credentials
+          docker compose config --quiet
+          docker compose -p nault-smoke up -d --no-build
+          bash docker/smoke.sh
+      - name: Clean disposable stack
+        if: always()
+        run: |
+          docker compose -p nault-smoke down -v --remove-orphans
+          sudo rm -rf docker/credentials
