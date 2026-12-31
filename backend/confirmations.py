@@ -96,7 +96,7 @@ def migrate(store):
     with closing(store.connect()) as db:
         v=db.execute('PRAGMA user_version').fetchone()[0]
         if v==1: db.executescript('BEGIN IMMEDIATE;\n'+SCHEMA+'\nCOMMIT;')
-        elif v not in (2,3,4): raise RuntimeError('unexpected monitor schema')
+        elif v not in (2,3,4,5): raise RuntimeError('unexpected monitor schema')
         if v in (1,2):
             db.executescript("""BEGIN IMMEDIATE;
                 ALTER TABLE subscriptions ADD COLUMN language TEXT NOT NULL DEFAULT 'en';
@@ -117,6 +117,8 @@ class Monitor:
         self.failed_watches=set()
         self.last_generation=''
         self.session=None
+        self.incoming_lock=asyncio.Lock()
+        self.marker_cursor={}
 
     async def rpc(self,action,**kwargs):
         # Only read-only operations from a fixed local node are ever sent.
@@ -148,7 +150,9 @@ class Monitor:
                     SELECT a.subscription_id,a.account,? FROM subscription_accounts a
                     JOIN subscriptions s ON s.id=a.subscription_id WHERE s.{col}=1''',(direction,))
             rows=db.execute('SELECT generation FROM watch_state').fetchall()
-        self.failed_watches.intersection_update(r[0] for r in rows)
+        active={r[0] for r in rows}
+        self.failed_watches.intersection_update(active)
+        self.marker_cursor={gen:cursor for gen,cursor in self.marker_cursor.items() if gen in active}
 
     def next_watch(self):
         with closing(self.store.connect()) as db:
@@ -188,11 +192,15 @@ class Monitor:
         if direction=='incoming':
             # Mark both eligible and below-threshold blocks as seen. A threshold
             # change never turns an old pending block into a new alert.
-            if not db.execute('INSERT OR IGNORE INTO incoming_seen VALUES (?,?)',(generation,h)).rowcount: return
+            if db.execute('SELECT 1 FROM incoming_current_seen WHERE generation=? AND send_hash=?',(generation,h)).fetchone(): return
+            if not db.execute('INSERT OR IGNORE INTO incoming_seen(generation,send_hash,seen_at) VALUES (?,?,?)',
+                              (generation,h,int(time.time()))).rowcount: return
             if amount<int(row[4]): return
         elif height<=row[3]: return
-        db.execute('INSERT OR IGNORE INTO transaction_outbox(generation,send_hash,amount_raw,created_at) VALUES (?,?,?,?)',
-                   (generation,h,str(amount),int(time.time())))
+        elif db.execute('UPDATE outgoing_current_seen SET height=? WHERE generation=? AND send_hash=?',
+                        (height,generation,h)).rowcount: return
+        db.execute('INSERT OR IGNORE INTO transaction_outbox(generation,send_hash,amount_raw,created_at,send_height) VALUES (?,?,?,?,?)',
+                   (generation,h,str(amount),int(time.time()),height))
 
     async def on_confirmation(self,data):
         if not isinstance(data,dict) or data.get('topic')!='confirmation': return
@@ -210,10 +218,13 @@ class Monitor:
         with closing(self.store.connect()) as db,db:
             for gen,d in rows:
                 if d=='outgoing': self.queue(db,gen,event,d)
-        if incoming and await self.still_receivable(event[0]):
-            with closing(self.store.connect()) as db,db:
-                for gen,d in rows:
-                    if d=='incoming': self.queue(db,gen,event,d)
+        if incoming:
+            # Serialize pending checks and marker retirement against reconciliation.
+            async with self.incoming_lock:
+                if await self.still_receivable(event[0]):
+                    with closing(self.store.connect()) as db,db:
+                        for gen,d in rows:
+                            if d=='incoming': self.queue(db,gen,event,d)
 
     async def pending_snapshot(self,dest):
         d=await self.rpc('receivable',account=dest,count=str(MAX_PENDING+1),source=True,include_only_confirmed=True)
@@ -237,21 +248,31 @@ class Monitor:
 
     async def incoming(self,w):
         gen=w['generation']; dest=w['account']
-        hashes=await self.pending_snapshot(dest)
-        if not w['ready']:
+        # Serialize only the RPC snapshot and retirement, not the whole scan.
+        async with self.incoming_lock:
+            with closing(self.store.connect()) as db:
+                current={r[0] for r in db.execute('SELECT send_hash FROM incoming_current_seen WHERE generation=?',(gen,))}
+            hashes=await self.pending_snapshot(dest)
+            if not w['ready']:
+                with closing(self.store.connect()) as db,db:
+                    if db.execute('UPDATE watch_state SET ready=1 WHERE generation=? AND ready=0',(gen,)).rowcount:
+                        db.executemany('INSERT OR IGNORE INTO incoming_seen(generation,send_hash,seen_at) VALUES (?,?,?)',
+                                       [(gen,h,int(time.time())) for h in hashes])
+                return
             with closing(self.store.connect()) as db,db:
-                if db.execute('UPDATE watch_state SET ready=1 WHERE generation=? AND ready=0',(gen,)).rowcount:
-                    db.executemany('INSERT OR IGNORE INTO incoming_seen VALUES (?,?)',[(gen,h) for h in hashes])
-            return
-        with closing(self.store.connect()) as db:
-            seen={r[0] for r in db.execute('SELECT send_hash FROM incoming_seen WHERE generation=?',(gen,))}
+                # The snapshot is complete and confirmed. On RPC failure, no
+                # marker is removed. New compact markers created during the RPC
+                # are deliberately excluded until a subsequent snapshot.
+                db.executemany('DELETE FROM incoming_current_seen WHERE generation=? AND send_hash=?',
+                               [(gen,h) for h in current-set(hashes)])
+                seen={r[0] for r in db.execute('SELECT send_hash FROM incoming_seen WHERE generation=? UNION SELECT send_hash FROM incoming_current_seen WHERE generation=?',(gen,gen))}
         for h in sorted(set(hashes)-seen)[:PAGE]:
             v=hashes[h]
             if not isinstance(v,dict): raise ProtocolError('receivable entry format')
             event=await self.verify_send(h,account(v.get('source')),dest,number(v.get('amount'),2**128-1))
-            if await self.still_receivable(h):
-                with closing(self.store.connect()) as db,db: self.queue(db,gen,event,'incoming')
-        # Seen rows persist at this stage; production retention/quotas are a later gate.
+            async with self.incoming_lock:
+                if await self.still_receivable(h):
+                    with closing(self.store.connect()) as db,db: self.queue(db,gen,event,'incoming')
 
     async def confirmed_frontier(self,src):
         d=await self.rpc('account_info',account=src,include_confirmed=True)
@@ -261,6 +282,25 @@ class Monitor:
         if (height==0)!=(frontier==ZERO): raise ProtocolError('frontier inconsistent')
         return frontier,height
 
+    async def resolve_outgoing_markers(self,w):
+        gen=w['generation']
+        with closing(self.store.connect()) as db:
+            unknown=db.execute('SELECT send_hash FROM outgoing_current_seen WHERE generation=? AND height IS NULL AND send_hash>? ORDER BY send_hash LIMIT ?',
+                               (gen,self.marker_cursor.get(gen,''),1)).fetchall()
+        self.marker_cursor[gen]=unknown[-1][0] if unknown else ''
+        for (h,) in unknown:
+            try:
+                event=await self.verify_send(h,source=w['account'])
+            except (ProtocolError,aiohttp.ClientError,asyncio.TimeoutError):
+                # The marker is safer than a duplicate while RPC cannot prove its height.
+                continue
+            with closing(self.store.connect()) as db,db:
+                db.execute('UPDATE outgoing_current_seen SET height=? WHERE generation=? AND send_hash=?',
+                           (event[4],gen,h))
+        with closing(self.store.connect()) as db,db:
+            db.execute('''DELETE FROM outgoing_current_seen WHERE generation=? AND height<=
+                       (SELECT height FROM watch_state WHERE generation=?)''',(gen,gen))
+
     async def outgoing(self,w):
         gen=w['generation']; src=w['account']
         if not w['ready']:
@@ -268,6 +308,7 @@ class Monitor:
             with closing(self.store.connect()) as db,db:
                 db.execute('UPDATE watch_state SET ready=1,frontier=?,height=? WHERE generation=? AND ready=0',(head,height,gen))
             return
+        await self.resolve_outgoing_markers(w)
         head=w['scan_head']; height=w['scan_height']; target=w['target_head']; target_height=w['target_height']
         if head is None:
             target,target_height=await self.confirmed_frontier(src)
@@ -299,6 +340,7 @@ class Monitor:
             for event in events: self.queue(db,gen,event,'outgoing')
             if height==w['height']:
                 db.execute('UPDATE watch_state SET frontier=?,height=?,scan_head=NULL,scan_height=NULL,target_head=NULL,target_height=NULL WHERE generation=?',(target,target_height,gen))
+                db.execute('DELETE FROM outgoing_current_seen WHERE generation=? AND height<=?',(gen,target_height))
             else:
                 db.execute('UPDATE watch_state SET scan_head=?,scan_height=?,target_head=?,target_height=? WHERE generation=?',(head,height,target,target_height,gen))
 

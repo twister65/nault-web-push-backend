@@ -35,8 +35,46 @@ After successful restore and explicit review, stop the service, remove only the 
 ## VM acceptance
 
 1. Fresh Debian 13 install with a separate origin and keys, local RsNano, and Apache.
-2. All original tests and new maintenance/archive tests plus CI; schema v4 and restart integrity.
+2. All original tests and new maintenance/archive tests plus CI; schema v5 and restart integrity.
 3. Verify public config, strict origin, trusted client headers, quotas, internal routes blocked, disabled defaults.
 4. Controlled incoming/outgoing/update-only enrollment and release baseline. Verify restart, disconnect/reconciliation, opt-out and deletion.
 5. Verify backup/restore with synthetic subscriptions and matching keys; test installer refusal on rerun. Exercise successful upgrade, failed pre-activation upgrade/rollback, post-activation failure, concurrent operation refusal and interrupted maintenance recovery.
 6. Run controlled real-browser tests; record platform limitations. Only then consider v1.0.0.
+
+## Retention acceptance and backup (Debian 13 lab)
+
+Use the [KVM lab](https://github.com/twister65/kvm-lab) on Ubuntu-11400.
+No production service, credentials, endpoint or database should be
+changed or copied for this validation. Use synthetic registrations
+and mock delivery; do not allow external push from a clone.
+
+1. From the lab checkout, run `scripts/lab-status` and
+   `scripts/lab-profile --check`. With Debian 13 shut down, preview
+   `scripts/lab-snapshot debian13 avant-retention-v5 --description 'Before Web Push retention v5' --dry-run`.
+   Confirm inventory, free space and the chosen VM before repeating with
+   `--apply`. Preserve its backing chain. Work on the isolated Debian 13
+   VM with the network and snapshot procedure documented in kvm-lab.
+2. On Debian 13, test both profiles with the project CI command in README.
+   Exercise a v4 fixture with old, recent and unknown-age records, active
+   subscriptions, pending delivery, restart, duplicate incoming/outgoing
+   and release events, RPC failure, consent withdrawal, and the health
+   status of periodic purges. Record schema version and counts, not data.
+3. Validate a consistent SQLite online backup (`Connection.backup` or
+   existing Netac process), then `PRAGMA integrity_check` and
+   `PRAGMA foreign_key_check` against the copy. In a private temporary
+   location on Netac use synthetic DBs and an atomic replacement;
+   verify the replaced file, that schema/markers/subscriptions and pending
+   rows survive, and that replay still cannot enqueue duplicates.
+   Do not overwrite or delete any live production backup.
+4. Verify the actual Netac backup policy separately: daily replacement
+   at 03:00 means the preceding backup may lag the live purge by up to
+   the next successful run. Inventory any extra snapshots, archives,
+   failed temporary copies and old backups; deletion/replacement is not
+   physical SSD erasure. Only remove expired backups on authorization.
+5. Shut down the VM, retain a validated snapshot using the same
+   `lab-snapshot` command, and record results. Production (manual
+   Debian-salon installations under /opt) requires a separately reviewed
+   installation/rollback runbook and explicit approval. Preserve both
+   databases/keys. Validate the test profile first, then production,
+   then the next Netac run. Do not restore an older DB after accepting
+   new deliveries or subscription changes without reconciliation.

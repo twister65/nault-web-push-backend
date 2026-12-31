@@ -13,6 +13,7 @@ from aiohttp import web
 from subscriptions import Store, install_routes
 from confirmations import Monitor, migrate
 from delivery import Delivery
+from retention import Retention
 from releases import migrate_releases, install_release_route
 
 from cryptography.hazmat.primitives import serialization
@@ -124,7 +125,8 @@ async def health(request):
         pass
 
     monitor_health = request.app["monitor"].health()
-    healthy = sqlite_ok and rpc_ok and monitor_health["rsnano_websocket"] and not monitor_health["reconciliation_degraded"]
+    retention = request.app["retention"]
+    healthy = sqlite_ok and rpc_ok and monitor_health["rsnano_websocket"] and not monitor_health["reconciliation_degraded"] and not retention.failed
 
     return web.json_response(
         {
@@ -135,6 +137,8 @@ async def health(request):
             "vapid": True,
             "subscriptions_enabled": SUBSCRIPTIONS_ENABLED,
             "maintenance": MAINTENANCE,
+            "retention_last_ok": retention.last_ok,
+            "retention_failed": retention.failed,
             **monitor_health,
             **request.app["delivery"].health()
         },
@@ -192,6 +196,10 @@ def main():
     storage_key = (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "storage.key").read_bytes()
     store = Store(DB_PATH, storage_key)
     store.initialize()
+    retention = Retention(store)
+    app["retention"] = retention
+    if not MAINTENANCE:
+        app.cleanup_ctx.append(retention.lifecycle)
     monitor = Monitor(store)
     app["monitor"] = monitor
     app.cleanup_ctx.append(monitor.lifecycle)

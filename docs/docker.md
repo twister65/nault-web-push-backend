@@ -24,7 +24,7 @@ sudo chown -R 10001:10001 docker/credentials
 ```
 Never regenerate these files for an existing deployment. Protect them and the SQLite volume as a unit. The read-only credentials mount is accessible only to the backend UID and authorized host administrators. Use a protected operator-managed environment file outside version control:
 ```dotenv
-NAULT_PWA_IMAGE=twister65/nault:2.0.0
+NAULT_PWA_IMAGE=twister32/nault:2.0.0
 NAULT_PUSH_ORIGIN=https://wallet.example.org
 NAULT_PUSH_VAPID_CONTACT=mailto:operator@example.org
 NAULT_PUSH_NODE_HOST=192.0.2.10

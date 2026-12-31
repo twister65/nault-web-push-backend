@@ -212,6 +212,7 @@ class Store:
     def connect(self):
         db=sqlite3.connect(self.path,timeout=5)
         db.execute('PRAGMA foreign_keys=ON')
+        db.execute('PRAGMA secure_delete=ON')
         db.execute('PRAGMA busy_timeout=5000')
         return db
 
@@ -221,16 +222,18 @@ class Store:
             version=db.execute('PRAGMA user_version').fetchone()[0]
             if version==0:
                 db.executescript('BEGIN IMMEDIATE;\n'+SCHEMA+'\nCOMMIT;')
-            elif version not in (1,2,3,4):
+            elif version not in (1,2,3,4,5):
                 raise RuntimeError('unsupported subscription schema version')
 
     def initialize(self):
         from confirmations import migrate
         from releases import migrate_releases
+        from retention import migrate_retention
 
         self.initialize_base()
         migrate(self)
         migrate_releases(self)
+        migrate_retention(self)
 
     @staticmethod
     def scopes(data, registration=False):
@@ -258,7 +261,8 @@ class Store:
                 head,height=value
                 db.execute('UPDATE watch_state SET ready=1,frontier=?,height=? WHERE generation=?',(head,height,gen))
             else:
-                db.executemany('INSERT OR IGNORE INTO incoming_seen VALUES (?,?)',[(gen,h) for h in value])
+                db.executemany('INSERT OR IGNORE INTO incoming_seen(generation,send_hash,seen_at) VALUES (?,?,?)',
+                               [(gen,h,int(time.time())) for h in value])
                 db.execute('UPDATE watch_state SET ready=1 WHERE generation=?',(gen,))
 
     def create(self,data,baselines=None):
